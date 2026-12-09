@@ -21,6 +21,9 @@ app.add_middleware(
         "capacitor://localhost",  # Capacitor iOS default scheme
         "https://tauri.localhost",  # Tauri desktop on Windows (WebView2)
         "https://anime-ai-fe.vercel.app",
+        # Koma Kit (Today in anime) on its own domain.
+        "https://komakit.site",
+        "https://www.komakit.site",
     ],
     # Any Vercel staging/production subdomain, plus local dev servers on any port
     # (Vite moves to 5174+ when 5173 is busy; `vite preview` uses 4173).
