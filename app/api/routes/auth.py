@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr
 
@@ -14,6 +14,16 @@ from app.services.user_service import (
     reset_password,
 )
 from app.api.deps import get_current_user
+from app.api.rate_limit import client_ip, limit_by_ip
+from app.services.rate_limit_service import (
+    FAILED_LOGIN_PER_ACCOUNT,
+    LOGIN_PER_IP,
+    OTP_PER_EMAIL,
+    OTP_PER_IP,
+    REGISTER_ATTEMPTS_PER_IP,
+    REGISTRATIONS_PER_IP,
+    refund,
+)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -56,8 +66,12 @@ class ResetPasswordRequest(BaseModel):
 # --- Register ---
 
 
-@router.post("/register")
-async def register(payload: RegisterRequest):
+@router.post(
+    "/register", dependencies=[Depends(limit_by_ip(REGISTER_ATTEMPTS_PER_IP))]
+)
+async def register(payload: RegisterRequest, request: Request):
+    # Counted before creating the account, so parallel requests can't slip past.
+    counted = await REGISTRATIONS_PER_IP.hit(client_ip(request))
     result, error = await register_user(
         email=payload.email,
         password=payload.password,
@@ -65,6 +79,7 @@ async def register(payload: RegisterRequest):
     )
 
     if error:
+        await refund(counted)
         raise HTTPException(status_code=400, detail=error)
 
     return result
@@ -73,9 +88,18 @@ async def register(payload: RegisterRequest):
 # --- Login (JSON) ---
 
 
-@router.post("/login")
+async def _login(identifier: str, password: str):
+    """Log in, counting failures per account. Successful logins are not counted."""
+    counted = await FAILED_LOGIN_PER_ACCOUNT.hit(identifier)
+    result, error = await login_user(identifier=identifier, password=password)
+    if not error:
+        await refund(counted)
+    return result, error
+
+
+@router.post("/login", dependencies=[Depends(limit_by_ip(LOGIN_PER_IP))])
 async def login(payload: LoginRequest):
-    result, error = await login_user(
+    result, error = await _login(
         identifier=payload.identifier,
         password=payload.password,
     )
@@ -89,9 +113,9 @@ async def login(payload: LoginRequest):
 # --- Login (OAuth2 form — for Swagger Authorize button) ---
 
 
-@router.post("/token")
+@router.post("/token", dependencies=[Depends(limit_by_ip(LOGIN_PER_IP))])
 async def token(form_data: OAuth2PasswordRequestForm = Depends()):
-    result, error = await login_user(
+    result, error = await _login(
         identifier=form_data.username,
         password=form_data.password,
     )
@@ -150,9 +174,12 @@ async def me(current_user: dict = Depends(get_current_user)):
 # --- Forgot Password ---
 
 
-@router.post("/forgot-password")
-async def forgot_password(payload: ForgotPasswordRequest):
-    await request_password_reset(payload.email)
+@router.post("/forgot-password", dependencies=[Depends(limit_by_ip(OTP_PER_IP))])
+async def forgot_password(
+    payload: ForgotPasswordRequest, background_tasks: BackgroundTasks
+):
+    await OTP_PER_EMAIL.hit(payload.email)
+    background_tasks.add_task(request_password_reset, payload.email)
     return {
         "message": (
             "If this email is registered, an OTP has been sent. "

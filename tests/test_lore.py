@@ -215,8 +215,30 @@ def test_agent_tool_definitions_contains_query_lore():
     assert "query" in query_lore_decl["parameters"]["properties"]
     assert "series_id" in query_lore_decl["parameters"]["properties"]
     assert "character_ids" in query_lore_decl["parameters"]["properties"]
-    assert "query" in query_lore_decl["parameters"]["required"]
-    assert "series_id" in query_lore_decl["parameters"]["required"]
+    # series_id is optional: without it, the tool works out the series from the question
+    assert query_lore_decl["parameters"]["required"] == ["query"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given, searched", [({}, "anime_one_piece"), ({"series_id": "naruto"}, "naruto")])
+@patch("app.services.agent_tools._infer_series", return_value="anime_one_piece")
+@patch("app.services.lore_service.query_lore", return_value=[])
+async def test_query_lore_infers_the_series_only_when_not_given(mock_query, mock_infer, given, searched):
+    from app.services.agent_tools import execute_tool
+
+    await execute_tool("query_lore", {"query": "When did Luffy use Gear 5?", **given})
+    assert mock_query.await_args.kwargs["series_id"] == searched
+
+
+@pytest.mark.asyncio
+@patch("app.services.agent_tools._infer_series", return_value=None)
+@patch("app.services.lore_service.query_lore")
+async def test_query_lore_asks_when_the_series_is_unknown(mock_query, mock_infer):
+    from app.services.agent_tools import execute_tool
+
+    result = await execute_tool("query_lore", {"query": "Who wins?"})
+    assert "Ask the user to name the series" in result
+    mock_query.assert_not_called()
 
 
 def test_looks_like_markdown():

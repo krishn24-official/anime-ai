@@ -1,15 +1,16 @@
 import asyncio
-import random
+import secrets
 import smtplib
 import string
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+from app import config
 from app.config import GMAIL_SENDER, GMAIL_APP_PASSWORD, OTP_EXPIRE_MINUTES
 
 
 def generate_otp(length: int = 6) -> str:
-    return "".join(random.choices(string.digits, k=length))
+    return "".join(secrets.choice(string.digits) for _ in range(length))
 
 
 def _build_otp_email(to_email: str, otp: str, display_name: str = "") -> MIMEMultipart:
@@ -55,7 +56,8 @@ async def send_otp_email(to_email: str, otp: str, display_name: str = "") -> boo
 
     if not GMAIL_SENDER or not GMAIL_APP_PASSWORD:
         print("[email_service] Gmail not configured — OTP not sent.")
-        print(f"[email_service] DEV OTP for {to_email}: {otp}")
+        if not config.IS_PRODUCTION:
+            print(f"[email_service] DEV OTP for {to_email}: {otp}")
         return False
 
     msg = _build_otp_email(to_email, otp, display_name)
@@ -71,5 +73,6 @@ async def send_otp_email(to_email: str, otp: str, display_name: str = "") -> boo
         print(f"[email_service] OTP sent to {to_email}")
         return True
     except Exception as e:
-        print(f"[email_service] Failed to send OTP: {e}")
+        # Only the type: a mail server's reply can quote the message, code included.
+        print(f"[email_service] Failed to send OTP: {type(e).__name__}")
         return False

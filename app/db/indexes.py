@@ -82,6 +82,9 @@ async def create_indexes():
         expireAfterSeconds=0,  # MongoDB TTL index — auto-deletes expired tokens
     )
 
+    # rate limit counters: MongoDB deletes each one after its window ends
+    await create_index_safely(db.rate_limits, "expires_at", expireAfterSeconds=0)
+
     # ratings
     await create_index_safely(
         db.ratings,

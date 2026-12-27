@@ -3,6 +3,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# ── Where the app runs ────────────────────────────────
+ON_RENDER = bool(os.getenv("RENDER"))  # set by Render on every service
+IS_PRODUCTION = ON_RENDER or os.getenv("ENVIRONMENT") == "production"
+
 MONGO_URI = os.getenv("MONGO_URI")
 MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "anime_ai")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -34,7 +38,7 @@ CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET")
 
 # ── Auth (JWT) ────────────────────────────────────────
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-secret-change-me")
-if os.getenv("ENVIRONMENT") == "production" or os.getenv("RENDER"):
+if IS_PRODUCTION:
     if not JWT_SECRET_KEY or JWT_SECRET_KEY == "dev-secret-change-me":
         raise RuntimeError(
             "CRITICAL SECURITY: JWT_SECRET_KEY must be set in production / Render environment! Refusing to start with insecure default."
@@ -47,6 +51,7 @@ REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))  #
 GMAIL_SENDER = os.getenv("GMAIL_SENDER")  # your Gmail address
 GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")  # Gmail App Password
 OTP_EXPIRE_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5  # wrong codes allowed before the OTP stops working
 
 # ── RAG / Lore Retrieval ──────────────────────────────
 LORE_CHUNK_SIZE = int(os.getenv("LORE_CHUNK_SIZE", "800"))

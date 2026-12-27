@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from typing import Optional
@@ -61,8 +62,9 @@ async def upload_lore_pdf(
                 detail="Uploaded file is empty.",
             )
 
-        # Process PDF -> chunk -> embed
-        chunks = lore_service.process_lore_pdf(
+        # Process PDF -> chunk -> embed, in a thread so other requests keep being served
+        chunks = await asyncio.to_thread(
+            lore_service.process_lore_pdf,
             file_bytes=file_bytes,
             series_id=series_id,
             character_ids=parsed_character_ids,

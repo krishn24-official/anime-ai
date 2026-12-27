@@ -8,7 +8,7 @@ router = APIRouter(prefix="/tv-series", tags=["TV Series"])
 @router.get("")
 async def get_tv_series_list(
     page: int = Query(1, ge=1),
-    limit: int = Query(100, ge=1, le=5000),
+    limit: int = Query(100, ge=1, le=100),
     search: str | None = Query(None),
 ):
     return await fetch_all_tv_series(page=page, limit=limit, search=search)
