@@ -30,8 +30,6 @@ jobs:
     env:
       # Tests refuse any server that isn't local (tests/db_guard.py).
       MONGO_URI: mongodb://localhost:27017
-      # Not a real key: Gemini is mocked, but the code skips it when no key is set.
-      GEMINI_API_KEY: test-key
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
