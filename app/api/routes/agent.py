@@ -1,7 +1,9 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from app.api.rate_limit import limit_by_ip
 from app.services.agent_service import run_agent
+from app.services.rate_limit_service import CHAT_PER_IP
 
 router = APIRouter(prefix="/agent", tags=["Agent"])
 
@@ -10,7 +12,7 @@ class AgentRequest(BaseModel):
     message: str
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(limit_by_ip(CHAT_PER_IP))])
 async def agent(payload: AgentRequest):
     """
     Agentic AI endpoint. The agent can call multiple tools (birthdays,

@@ -11,6 +11,7 @@ COLLECTIONS = [
     "news",
     "users",
     "refresh_tokens",
+    "rate_limits",
     "movies",
     "tv_series",
     "ratings",

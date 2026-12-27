@@ -3,6 +3,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# ── Where the app runs ────────────────────────────────
+ON_RENDER = bool(os.getenv("RENDER"))  # set by Render on every service
+IS_PRODUCTION = ON_RENDER or os.getenv("ENVIRONMENT") == "production"
+
 MONGO_URI = os.getenv("MONGO_URI")
 MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "anime_ai")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -34,7 +38,7 @@ CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET")
 
 # ── Auth (JWT) ────────────────────────────────────────
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-secret-change-me")
-if os.getenv("ENVIRONMENT") == "production" or os.getenv("RENDER"):
+if IS_PRODUCTION:
     if not JWT_SECRET_KEY or JWT_SECRET_KEY == "dev-secret-change-me":
         raise RuntimeError(
             "CRITICAL SECURITY: JWT_SECRET_KEY must be set in production / Render environment! Refusing to start with insecure default."
