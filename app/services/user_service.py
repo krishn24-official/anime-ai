@@ -10,8 +10,10 @@ from app.repositories.user_repository import (
     get_user_by_id,
     create_user,
     set_otp,
+    claim_otp_attempt,
+    release_otp_attempt,
     clear_otp,
-    update_password,
+    consume_otp_and_set_password,
 )
 from app.repositories.refresh_token_repository import (
     save_refresh_token,
@@ -28,7 +30,11 @@ from app.services.auth_service import (
     verify_otp_hash,
 )
 from app.services.email_service import generate_otp, send_otp_email
-from app.config import OTP_EXPIRE_MINUTES
+from app.config import OTP_EXPIRE_MINUTES, OTP_MAX_ATTEMPTS
+
+# One message for unknown email, wrong, expired and used-up codes, so the response
+# never reveals whether an account exists.
+OTP_ERROR = "Invalid or expired code"
 
 TEST_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "localhost"}
 
@@ -174,11 +180,13 @@ async def get_user_profile(user: dict) -> dict:
     return _serialize_user(user)
 
 
-async def request_password_reset(email: str):
+async def request_password_reset(email: str) -> None:
+    """Email a reset code if the account exists. Run it after responding: it takes
+    longer for real accounts, which would otherwise reveal them."""
     user = await get_user_by_email(email)
 
     if not user:
-        return True, None  # Don't reveal whether email exists
+        return
 
     otp = generate_otp()
     otp_hash = hash_otp(otp)
@@ -191,31 +199,25 @@ async def request_password_reset(email: str):
         display_name=user.get("display_name", ""),
     )
 
-    return True, None
+
+async def _check_otp(email: str, otp: str) -> dict | None:
+    """The user if the code is right, else None. Wrong codes use up an attempt."""
+    user = await claim_otp_attempt(email, OTP_MAX_ATTEMPTS)
+    if not user:
+        return None
+
+    if not verify_otp_hash(otp, user["otp_hash"]):
+        if user["otp_attempts"] >= OTP_MAX_ATTEMPTS:
+            await clear_otp(user["_id"], user["otp_hash"])
+        return None
+
+    await release_otp_attempt(user["_id"], user["otp_hash"])
+    return user
 
 
 async def verify_otp(email: str, otp: str):
-    user = await get_user_by_email(email)
-
-    if not user:
-        return False, "Email not found"
-
-    stored_hash = user.get("otp_hash")
-    expires_at = user.get("otp_expires_at")
-
-    if not stored_hash or not expires_at:
-        return False, "No OTP requested for this email"
-
-    now = datetime.now(timezone.utc)
-    if isinstance(expires_at, datetime) and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-
-    if now > expires_at:
-        await clear_otp(email)
-        return False, "OTP has expired. Please request a new one"
-
-    if not verify_otp_hash(otp, stored_hash):
-        return False, "Invalid OTP"
+    if not await _check_otp(email, otp):
+        return False, OTP_ERROR
 
     return True, None
 
@@ -224,16 +226,16 @@ async def reset_password(email: str, otp: str, new_password: str):
     if len(new_password) < 6:
         return False, "Password must be at least 6 characters"
 
-    valid, error = await verify_otp(email, otp)
-    if not valid:
-        return False, error
+    user = await _check_otp(email, otp)
+    if not user:
+        return False, OTP_ERROR
 
-    await update_password(email, hash_password(new_password))
-    await clear_otp(email)
+    if not await consume_otp_and_set_password(
+        user["_id"], user["otp_hash"], hash_password(new_password)
+    ):
+        return False, OTP_ERROR  # another request used the code first
 
     # Revoke all existing refresh tokens after password reset
-    user = await get_user_by_email(email)
-    if user:
-        await revoke_all_user_tokens(user["_id"])
+    await revoke_all_user_tokens(user["_id"])
 
     return True, None

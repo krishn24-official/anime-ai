@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr
 
@@ -18,6 +18,8 @@ from app.api.rate_limit import client_ip, limit_by_ip
 from app.services.rate_limit_service import (
     FAILED_LOGIN_PER_ACCOUNT,
     LOGIN_PER_IP,
+    OTP_PER_EMAIL,
+    OTP_PER_IP,
     REGISTER_ATTEMPTS_PER_IP,
     REGISTRATIONS_PER_IP,
     refund,
@@ -172,9 +174,12 @@ async def me(current_user: dict = Depends(get_current_user)):
 # --- Forgot Password ---
 
 
-@router.post("/forgot-password")
-async def forgot_password(payload: ForgotPasswordRequest):
-    await request_password_reset(payload.email)
+@router.post("/forgot-password", dependencies=[Depends(limit_by_ip(OTP_PER_IP))])
+async def forgot_password(
+    payload: ForgotPasswordRequest, background_tasks: BackgroundTasks
+):
+    await OTP_PER_EMAIL.hit(payload.email)
+    background_tasks.add_task(request_password_reset, payload.email)
     return {
         "message": (
             "If this email is registered, an OTP has been sent. "

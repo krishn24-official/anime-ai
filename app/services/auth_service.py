@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -68,4 +69,4 @@ def hash_otp(otp: str) -> str:
 
 
 def verify_otp_hash(plain_otp: str, stored_hash: str) -> bool:
-    return hash_otp(plain_otp) == stored_hash
+    return hmac.compare_digest(hash_otp(plain_otp), stored_hash)

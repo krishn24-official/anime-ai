@@ -58,6 +58,10 @@ LOGIN_PER_IP = RateLimit("login-ip", 10, MINUTE)
 REGISTER_ATTEMPTS_PER_IP = RateLimit("register-attempt-ip", 20, HOUR)
 CHAT_PER_IP = RateLimit("chat-ip", 60, MINUTE)
 
+# Reset codes requested, whether or not the email has an account.
+OTP_PER_EMAIL = RateLimit("otp-email", 3, 15 * MINUTE)
+OTP_PER_IP = RateLimit("otp-ip", 10, 15 * MINUTE)
+
 # Failed logins per account, whichever IPs they come from.
 FAILED_LOGIN_PER_ACCOUNT = RateLimit("login-account", 10, 15 * MINUTE)
 # Accounts actually created. Rejected forms (typos) only use up the attempts above.

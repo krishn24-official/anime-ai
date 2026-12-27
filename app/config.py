@@ -51,6 +51,7 @@ REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))  #
 GMAIL_SENDER = os.getenv("GMAIL_SENDER")  # your Gmail address
 GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")  # Gmail App Password
 OTP_EXPIRE_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5  # wrong codes allowed before the OTP stops working
 
 # ── RAG / Lore Retrieval ──────────────────────────────
 LORE_CHUNK_SIZE = int(os.getenv("LORE_CHUNK_SIZE", "800"))
