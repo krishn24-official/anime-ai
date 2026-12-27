@@ -1,6 +1,8 @@
+import asyncio
 import io
 import logging
 import re
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -508,6 +510,9 @@ class LoreEmbedder:
     def __init__(self, model_name: str = LORE_EMBEDDING_MODEL):
         self.model_name = model_name
         self._model: Any = None
+        # Embedding runs in worker threads; without this, two first calls would
+        # each load the model into memory.
+        self._load_lock = threading.Lock()
 
     @property
     def loaded(self) -> bool:
@@ -517,16 +522,19 @@ class LoreEmbedder:
     @property
     def model(self) -> Any:
         if self._model is None:
-            logger.info(f"[lore_service] Loading embedding model: {self.model_name}")
-            from sentence_transformers import SentenceTransformer
-
-            try:
-                self._model = SentenceTransformer(
-                    self.model_name, local_files_only=True
-                )
-            except Exception:
-                self._model = SentenceTransformer(self.model_name)
+            with self._load_lock:
+                if self._model is None:
+                    self._model = self._load()
         return self._model
+
+    def _load(self) -> Any:
+        logger.info(f"[lore_service] Loading embedding model: {self.model_name}")
+        from sentence_transformers import SentenceTransformer
+
+        try:
+            return SentenceTransformer(self.model_name, local_files_only=True)
+        except Exception:
+            return SentenceTransformer(self.model_name)
 
     def embed_chunks(self, texts: list[str], batch_size: int = 32) -> list[list[float]]:
         """Compute normalized vector embeddings for a batch of text chunks."""
@@ -749,6 +757,9 @@ def process_lore_pdf(
     2. Chunks text using recursive character splitting.
     3. Generates batched vector embeddings.
     4. Populates and returns LoreChunk instances ready for MongoDB insertion.
+
+    Blocking (parsing and embedding are CPU-bound): async code must call it with
+    asyncio.to_thread.
     """
     if not series_id:
         raise ValueError("series_id is required to process lore")
@@ -875,7 +886,8 @@ async def query_lore(
     series_id = await resolve_series_id(series_id, media_type=media_type)
 
     k = top_k if top_k is not None else LORE_TOP_K
-    query_embedding = lore_embedder.embed_query(query)
+    # CPU-bound (and loads the model the first time): keep it off the event loop.
+    query_embedding = await asyncio.to_thread(lore_embedder.embed_query, query)
 
     results = await lore_repository.vector_search(
         query_embedding=query_embedding,
