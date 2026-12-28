@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Literal
 
 from app.api.deps import get_current_user, get_optional_user
 from app.services import content_service
 from app.services.content_service import ContentError
+from app.services.rate_limit_service import COMMENTS_PER_USER
 
 router = APIRouter(tags=["Content"])
 
@@ -14,7 +15,7 @@ class RatingRequest(BaseModel):
 
 
 class CommentRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=2000)
     parent_id: str | None = None
     is_spoiler: bool = False
 
@@ -223,6 +224,7 @@ async def add_comment(
     payload: CommentRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    await COMMENTS_PER_USER.hit(str(current_user["_id"]))
     try:
         return await content_service.add_comment(
             current_user["_id"],

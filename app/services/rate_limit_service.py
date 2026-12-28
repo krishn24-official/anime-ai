@@ -61,6 +61,8 @@ CHAT_PER_IP = RateLimit("chat-ip", 60, MINUTE)
 # Per logged-in user, /agent and /chat together.
 CHAT_PER_USER = RateLimit("chat-user", 20, MINUTE)
 
+COMMENTS_PER_USER = RateLimit("comment-user", 10, MINUTE)
+
 # Reset codes requested, whether or not the email has an account.
 OTP_PER_EMAIL = RateLimit("otp-email", 3, 15 * MINUTE)
 OTP_PER_IP = RateLimit("otp-ip", 10, 15 * MINUTE)

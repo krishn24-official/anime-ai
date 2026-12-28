@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from bson import ObjectId
+from pymongo import ReturnDocument
 
 from app.db.mongo import get_db
 
@@ -63,33 +64,36 @@ async def get_comments_for_content(content_type: str, content_id):
 
 
 async def toggle_like_comment(user_id: ObjectId, comment_id: ObjectId):
-    """Toggles a like by the user. Returns (new_like_count, is_liked)."""
-    db = get_db()
-    comment = await db["comments"].find_one({"_id": comment_id})
+    """Toggles a like by the user. Returns (new_like_count, is_liked).
+
+    MongoDB computes the new list from the current one, so parallel likes are all kept.
+    """
+    uid = str(user_id)
+    likes = {"$cond": [{"$isArray": "$likes"}, "$likes", []]}
+    # Compared as text: old likes may be stored as strings.
+    others = {
+        "$filter": {"input": likes, "cond": {"$ne": [{"$toString": "$$this"}, uid]}}
+    }
+    comment = await get_db()["comments"].find_one_and_update(
+        {"_id": comment_id},
+        [
+            {
+                "$set": {
+                    "likes": {
+                        "$cond": [
+                            {"$eq": [{"$size": others}, {"$size": likes}]},
+                            {"$concatArrays": [likes, [user_id]]},
+                            others,
+                        ]
+                    }
+                }
+            }
+        ],
+        return_document=ReturnDocument.AFTER,
+    )
     if not comment:
         return None
-
-    likes = comment.get("likes", [])
-    if not isinstance(likes, list):
-        likes = []
-
-    # Check if user already liked
-    is_liked = False
-    for uid in likes:
-        if str(uid) == str(user_id):
-            is_liked = True
-            break
-
-    if is_liked:
-        # Unlike
-        likes = [u for u in likes if str(u) != str(user_id)]
-        await db["comments"].update_one({"_id": comment_id}, {"$set": {"likes": likes}})
-        return len(likes), False
-    else:
-        # Like
-        likes.append(user_id)
-        await db["comments"].update_one({"_id": comment_id}, {"$set": {"likes": likes}})
-        return len(likes), True
+    return len(comment["likes"]), any(str(liker) == uid for liker in comment["likes"])
 
 
 async def get_comment_by_id(comment_id: ObjectId):

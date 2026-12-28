@@ -1,3 +1,5 @@
+import re
+
 from app.repositories.organization_repository import (
     get_all_organizations,
     get_organization_by_id,
@@ -114,7 +116,7 @@ async def fetch_organization_details(org_id: str):
         db = get_db()
         cursor = db["characters"].find(
             {
-                "affiliations": {"$regex": f"^{org_name}$", "$options": "i"},
+                "affiliations": {"$regex": f"^{re.escape(org_name)}$", "$options": "i"},
                 "is_deleted": False,
             }
         )

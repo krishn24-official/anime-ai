@@ -196,3 +196,22 @@ async def test_agent_organization_tools():
     assert org_info["name"] == "Akatsuki"
     assert org_info["status"] == "disbanded"
     assert org_info["leader"]["name"] == "Pain"
+
+
+@pytest.mark.asyncio
+async def test_names_are_matched_literally(client):
+    """Names are not regular expressions: "Team (Alpha" used to be a server error."""
+    from app.services.agent_tools import tool_get_organization_info
+
+    db = get_db()
+    await db["organizations"].insert_one({"_id": "org_a", "name": "Team (Alpha", "is_deleted": False})
+    await db["characters"].insert_one(
+        {"_id": "char_a", "name": "A", "affiliations": ["team (alpha"], "is_deleted": False}
+    )
+
+    response = await client.get("/organizations/org_a")
+
+    assert response.status_code == 200
+    assert [c["id"] for c in response.json()["affiliated_characters"]] == ["char_a"]
+    assert '"id": "org_a"' in await tool_get_organization_info("Team (Alpha")
+    assert "not found" in await tool_get_organization_info(".*")

@@ -267,12 +267,13 @@ async def tool_get_content_trends(
 
 async def tool_get_organization_info(name: str) -> str:
     db = get_db()
+    pattern = re.escape(name.strip())
     org = await db["organizations"].find_one(
-        {"name": {"$regex": f"^{name}$", "$options": "i"}, "is_deleted": {"$ne": True}}
+        {"name": {"$regex": f"^{pattern}$", "$options": "i"}, "is_deleted": {"$ne": True}}
     )
     if not org:
         cursor = db["organizations"].find(
-            {"name": {"$regex": name, "$options": "i"}, "is_deleted": {"$ne": True}}
+            {"name": {"$regex": pattern, "$options": "i"}, "is_deleted": {"$ne": True}}
         )
         orgs = await cursor.to_list(1)
         if orgs:
