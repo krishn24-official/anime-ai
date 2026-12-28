@@ -4,6 +4,13 @@ from app.db.mongo import get_db
 import calendar
 
 
+def _parent_of_episode(episode: dict) -> tuple[str, str | None]:
+    """(content_type, id) of the title an episode belongs to."""
+    if episode.get("anime_id"):
+        return "anime", episode["anime_id"]
+    return "tv_series", episode.get("tv_series_id")
+
+
 async def get_dated_releases_range(start_date: str, end_date: str):
     db = get_db()
     results = []
@@ -144,7 +151,7 @@ async def get_dated_releases_range(start_date: str, end_date: str):
                 )
 
     # 4. Episodes and Chapters
-    from app.services.content_lookup import resolve_content_title
+    from app.services.content_lookup import resolve_content_titles
 
     ep_cursor = db["episodes"].find(
         {
@@ -153,10 +160,10 @@ async def get_dated_releases_range(start_date: str, end_date: str):
         }
     )
     episodes = await ep_cursor.to_list(None)
+    parents = await resolve_content_titles([_parent_of_episode(ep) for ep in episodes])
     for ep in episodes:
-        parent_type = "anime" if ep.get("anime_id") else "tv_series"
-        parent_id = ep.get("anime_id") or ep.get("tv_series_id")
-        doc_info = await resolve_content_title(parent_type, parent_id)
+        _, parent_id = parent = _parent_of_episode(ep)
+        doc_info = parents.get(parent)
         if doc_info:
             ep_num = ep.get("episode_number")
             ep_title = ep.get("title")
@@ -184,8 +191,9 @@ async def get_dated_releases_range(start_date: str, end_date: str):
         }
     )
     chapters = await ch_cursor.to_list(None)
+    parents = await resolve_content_titles([("manga", ch.get("manga_id")) for ch in chapters])
     for ch in chapters:
-        doc_info = await resolve_content_title("manga", ch.get("manga_id"))
+        doc_info = parents.get(("manga", ch.get("manga_id")))
         if doc_info:
             ch_num = ch.get("chapter_number")
             results.append(

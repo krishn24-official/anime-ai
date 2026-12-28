@@ -177,7 +177,7 @@ async def get_today_tv_series_anniversaries():
 
 async def get_today_episode_anniversaries():
     """Episodes released on this calendar date in previous years."""
-    from app.services.content_lookup import resolve_content_title
+    from app.services.content_lookup import resolve_content_titles
 
     db = get_db()
     today = datetime.utcnow()
@@ -198,6 +198,13 @@ async def get_today_episode_anniversaries():
         .to_list(None)
     )
 
+    parents = await resolve_content_titles(
+        [
+            ("anime", ep["anime_id"]) if ep.get("anime_id") else ("tv_series", ep.get("tv_series_id"))
+            for ep in episodes
+        ]
+    )
+
     result = []
     for ep in episodes:
         years_ago = get_years_ago(ep.get("release_date"))
@@ -206,9 +213,7 @@ async def get_today_episode_anniversaries():
 
         parent_type = "anime" if ep.get("anime_id") else "tv_series"
         parent_id = ep.get("anime_id") or ep.get("tv_series_id")
-        doc_info = (
-            await resolve_content_title(parent_type, parent_id) if parent_id else None
-        )
+        doc_info = parents.get((parent_type, parent_id))
 
         ep_num = ep.get("episode_number")
         ep_title = ep.get("title")
@@ -236,7 +241,7 @@ async def get_today_episode_anniversaries():
 
 async def get_today_chapter_anniversaries():
     """Chapters released on this calendar date in previous years."""
-    from app.services.content_lookup import resolve_content_title
+    from app.services.content_lookup import resolve_content_titles
 
     db = get_db()
     today = datetime.utcnow()
@@ -249,6 +254,8 @@ async def get_today_chapter_anniversaries():
         .to_list(None)
     )
 
+    parents = await resolve_content_titles([("manga", ch.get("manga_id")) for ch in chapters])
+
     result = []
     for ch in chapters:
         years_ago = get_years_ago(ch.get("release_date"))
@@ -256,7 +263,7 @@ async def get_today_chapter_anniversaries():
             continue
 
         manga_id = ch.get("manga_id")
-        doc_info = await resolve_content_title("manga", manga_id) if manga_id else None
+        doc_info = parents.get(("manga", manga_id))
 
         ch_num = ch.get("chapter_number")
 

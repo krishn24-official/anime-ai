@@ -1,11 +1,11 @@
 from app.repositories.character_repository import (
     get_all_characters,
     get_character_by_id,
-    get_character_basic,
+    get_characters_basic,
     get_birthdays_by_date_range,
 )
 
-from app.repositories.relationship_repository import get_relationships_by_type
+from app.repositories.relationship_repository import get_relationships_by_types
 
 from app.repositories.organization_repository import find_organizations_by_names
 
@@ -51,42 +51,17 @@ async def search_character(query: str):
     return items
 
 
+def _related(relationship: dict, character: dict | None) -> dict:
+    return {
+        "relationship": relationship["relationship"],
+        "type": relationship["type"],
+        "target": character,
+    }
+
+
 async def enrich_relationships_by_source(relationships):
-
-    enriched = []
-
-    for relationship in relationships:
-
-        source = await get_character_basic(relationship["source_id"])
-
-        enriched.append(
-            {
-                "relationship": relationship["relationship"],
-                "type": relationship["type"],
-                "target": source,
-            }
-        )
-
-    return enriched
-
-
-async def enrich_relationships(relationships):
-
-    enriched = []
-
-    for relationship in relationships:
-
-        target = await get_character_basic(relationship["target_id"])
-
-        enriched.append(
-            {
-                "relationship": relationship["relationship"],
-                "type": relationship["type"],
-                "target": target,
-            }
-        )
-
-    return enriched
+    characters = await get_characters_basic([r["source_id"] for r in relationships])
+    return [_related(r, characters.get(r["source_id"])) for r in relationships]
 
 
 def deduplicate_by_target(relationships):
@@ -100,6 +75,27 @@ def deduplicate_by_target(relationships):
     return unique
 
 
+# Name in the API response -> relationship type in the database.
+RELATIONSHIP_GROUPS = {
+    "family": "family",
+    "friends": "friendship",
+    "team": "team",
+    "mentors": "mentor",
+    "combat": "combat",
+}
+
+
+async def _relationship_groups(character_id: str) -> dict[str, list[dict]]:
+    """The character's relationships per group, each related character once per group."""
+    relationships = await get_relationships_by_types(
+        character_id, list(RELATIONSHIP_GROUPS.values())
+    )
+    return {
+        group: deduplicate_by_target([r for r in relationships if r["type"] == type_])
+        for group, type_ in RELATIONSHIP_GROUPS.items()
+    }
+
+
 async def fetch_character_details(character_id: str):
 
     character = await get_character_by_id(character_id)
@@ -107,33 +103,15 @@ async def fetch_character_details(character_id: str):
     if not character:
         return None
 
-    family = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "family")
+    groups = await _relationship_groups(character_id)
+
+    characters = await get_characters_basic(
+        [r["target_id"] for relationships in groups.values() for r in relationships]
     )
-
-    friends = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "friendship")
-    )
-
-    team = deduplicate_by_target(await get_relationships_by_type(character_id, "team"))
-
-    mentors = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "mentor")
-    )
-
-    combat = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "combat")
-    )
-
-    family = await enrich_relationships(family)
-
-    friends = await enrich_relationships(friends)
-
-    team = await enrich_relationships(team)
-
-    mentors = await enrich_relationships(mentors)
-
-    combat = await enrich_relationships(combat)
+    enriched = {
+        group: [_related(r, characters.get(r["target_id"])) for r in relationships]
+        for group, relationships in groups.items()
+    }
 
     affiliations = character.get("affiliations", [])
     organizations = []
@@ -152,11 +130,7 @@ async def fetch_character_details(character_id: str):
 
     return {
         "character": character,
-        "family": family,
-        "friends": friends,
-        "team": team,
-        "mentors": mentors,
-        "combat": combat,
+        **enriched,
         "organizations": organizations,
     }
 
@@ -168,23 +142,7 @@ async def fetch_character_summary(character_id: str):
     if not character:
         return None
 
-    family = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "family")
-    )
-
-    friends = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "friendship")
-    )
-
-    team = deduplicate_by_target(await get_relationships_by_type(character_id, "team"))
-
-    mentors = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "mentor")
-    )
-
-    combat = deduplicate_by_target(
-        await get_relationships_by_type(character_id, "combat")
-    )
+    groups = await _relationship_groups(character_id)
 
     return {
         "_id": character["_id"],
@@ -194,9 +152,9 @@ async def fetch_character_summary(character_id: str):
         "role": character.get("role"),
         "gender": character.get("gender"),
         "anime_count": len(character.get("anime_ids", [])),
-        "family_count": len(family),
-        "friend_count": len(friends),
-        "team_count": len(team),
-        "mentor_count": len(mentors),
-        "combat_count": len(combat),
+        "family_count": len(groups["family"]),
+        "friend_count": len(groups["friends"]),
+        "team_count": len(groups["team"]),
+        "mentor_count": len(groups["mentors"]),
+        "combat_count": len(groups["combat"]),
     }

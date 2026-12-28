@@ -4,7 +4,7 @@ from app.repositories.organization_repository import (
     search_organizations,
     get_organizations_by_anime,
 )
-from app.repositories.character_repository import get_character_basic
+from app.repositories.character_repository import get_characters_basic
 from app.db.mongo import get_db
 
 
@@ -44,11 +44,20 @@ async def fetch_organization_details(org_id: str):
     if not org:
         return None
 
+    affiliated = [
+        (aff.get("char_id") or aff.get("id"), aff)
+        for aff in org.get("affiliated_characters", [])
+    ]
+    wanted = [org.get("leader_id"), org.get("founded_by_id")]
+    wanted += [member.get("char_id") for member in org.get("members", [])]
+    wanted += [char_id for char_id, _ in affiliated]
+    characters = await get_characters_basic([char_id for char_id in wanted if char_id])
+
     # Resolve leader
     leader = None
     leader_id = org.get("leader_id")
     if leader_id:
-        leader_char = await get_character_basic(leader_id)
+        leader_char = characters.get(leader_id)
         if leader_char:
             leader = {
                 "id": leader_char["_id"],
@@ -60,7 +69,7 @@ async def fetch_organization_details(org_id: str):
     founded_by = None
     founded_by_id = org.get("founded_by_id")
     if founded_by_id:
-        founded_char = await get_character_basic(founded_by_id)
+        founded_char = characters.get(founded_by_id)
         if founded_char:
             founded_by = {
                 "id": founded_char["_id"],
@@ -72,9 +81,7 @@ async def fetch_organization_details(org_id: str):
     members_list = []
     for member in org.get("members", []):
         char_id = member.get("char_id")
-        char_basic = None
-        if char_id:
-            char_basic = await get_character_basic(char_id)
+        char_basic = characters.get(char_id)
 
         character_details = None
         if char_basic:
@@ -96,17 +103,15 @@ async def fetch_organization_details(org_id: str):
     # Resolve affiliated characters
     # 1. Start with explicitly specified affiliated characters in organization collection
     affiliated_chars_map = {}
-    for aff in org.get("affiliated_characters", []):
-        char_id = aff.get("char_id") or aff.get("id")
-        if char_id:
-            char_basic = await get_character_basic(char_id)
-            if char_basic:
-                affiliated_chars_map[char_id] = {
-                    "id": char_basic["_id"],
-                    "name": char_basic["name"],
-                    "image": char_basic.get("images", {}).get("profile", ""),
-                    "role": aff.get("role") or char_basic.get("role", ""),
-                }
+    for char_id, aff in affiliated:
+        char_basic = characters.get(char_id)
+        if char_basic:
+            affiliated_chars_map[char_id] = {
+                "id": char_basic["_id"],
+                "name": char_basic["name"],
+                "image": char_basic.get("images", {}).get("profile", ""),
+                "role": aff.get("role") or char_basic.get("role", ""),
+            }
 
     # 2. Add dynamic affiliations from characters who have this organization's name in their affiliations list
     org_name = org.get("name")
@@ -116,7 +121,8 @@ async def fetch_organization_details(org_id: str):
             {
                 "affiliations": {"$regex": f"^{org_name}$", "$options": "i"},
                 "is_deleted": False,
-            }
+            },
+            {"_id": 1, "name": 1, "images.profile": 1, "role": 1},
         )
         async for char_doc in cursor:
             char_id = char_doc["_id"]

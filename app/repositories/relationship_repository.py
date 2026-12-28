@@ -63,6 +63,17 @@ async def get_relationships_by_type(source_id: str, relationship_type: str):
     )
 
 
+async def get_relationships_by_types(source_id: str, types: list[str]):
+
+    db = get_db()
+
+    return await (
+        db["relationships"]
+        .find({"source_id": source_id, "type": {"$in": types}, "is_deleted": False})
+        .to_list(None)
+    )
+
+
 async def find_exact_relationship(source_id: str, target_id: str, relationship: str):
     from app.services.relationship_admin_service import _make_rel_id
 

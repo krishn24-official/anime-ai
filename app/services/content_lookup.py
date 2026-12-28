@@ -13,8 +13,20 @@ from app.infrastructure.mongo.collections import (
 
 async def resolve_content_title(content_type: str, content_id: str) -> dict | None:
     """Returns {'title', 'poster_image'} for a catalog item, or None if not found."""
-    ref = ContentRef(content_type, content_id)
-    summary = (await content_catalog().get_summaries([ref])).get(ref)
-    if not summary:
-        return None
-    return {"title": summary.title or content_id, "poster_image": summary.poster_image}
+    key = (content_type, content_id)
+    return (await resolve_content_titles([key])).get(key)
+
+
+async def resolve_content_titles(
+    items: list[tuple[str, str]],
+) -> dict[tuple[str, str], dict]:
+    """The same for many (content_type, content_id) pairs, with one query per type."""
+    refs = {ContentRef(content_type, content_id) for content_type, content_id in items}
+    summaries = await content_catalog().get_summaries(list(refs))
+    return {
+        (ref.content_type, ref.content_id): {
+            "title": summary.title or ref.content_id,
+            "poster_image": summary.poster_image,
+        }
+        for ref, summary in summaries.items()
+    }

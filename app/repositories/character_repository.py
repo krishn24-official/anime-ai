@@ -90,3 +90,14 @@ async def get_character_basic(character_id: str):
         {"_id": character_id, "is_deleted": False},
         {"_id": 1, "name": 1, "images.profile": 1, "role": 1},
     )
+
+
+async def get_characters_basic(character_ids: list[str]) -> dict[str, dict]:
+    """The same fields for many characters in one query, by id. Unknown ids are left out."""
+    if not character_ids:
+        return {}
+    cursor = get_db()["characters"].find(
+        {"_id": {"$in": list(set(character_ids))}, "is_deleted": False},
+        {"_id": 1, "name": 1, "images.profile": 1, "role": 1},
+    )
+    return {character["_id"]: character async for character in cursor}
