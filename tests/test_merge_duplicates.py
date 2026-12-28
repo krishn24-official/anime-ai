@@ -9,7 +9,7 @@ from app.scripts import merge_duplicates
 
 
 @pytest.fixture
-async def seeded(tmp_path, monkeypatch):
+async def seeded(tmp_path, monkeypatch, rebuild_indexes_after):
     monkeypatch.setattr(merge_duplicates, "BACKUP_DIR", str(tmp_path))
     db = get_db()
     # Like the live data before merging: duplicates exist, so these unique

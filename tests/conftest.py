@@ -18,32 +18,59 @@ from app.main import app
 from app.db.mongo import connect_db, close_db, get_db
 from app.db.indexes import create_indexes
 from httpx import AsyncClient, ASGITransport
+from pymongo import MongoClient
 
 
-@pytest.fixture(scope="function", autouse=True)
-async def db_setup():
-    import app.db.mongo as mongo_module
-    # Connect to the test database and ensure indexes are created
-    await connect_db()
-    await create_indexes()
-    
+# Building ~70 indexes takes longer than most tests, so it happens once per run; between
+# tests only the documents are removed.
+_database_ready = False
+
+
+@pytest.fixture(scope="session", autouse=True)
+def drop_test_database_at_the_end():
+    yield
+    if _database_ready:  # stays False when only unit tests ran (they need no MongoDB)
+        with MongoClient(MONGO_URI) as client:
+            client.drop_database(os.environ["MONGO_DB_NAME"])
+
+
+def _test_db():
     db = get_db()
-    if db.name != "anime_ai_test" and "test" not in db.name:
+    if "test" not in db.name:
         raise RuntimeError(
             f"SAFETY GUARD: Refusing to run tests against non-test database '{db.name}'!"
         )
-    
-    # Clean up auth collections before each test run for test isolation
-    collections = ["users", "refresh_tokens"]
-    for col in collections:
-        await db[col].delete_many({})
-        
+    return db
+
+
+@pytest.fixture(autouse=True)
+async def db_setup():
+    import app.db.mongo as mongo_module
+
+    global _database_ready
+    # A new client per test: it belongs to the test's event loop.
+    await connect_db()
+    db = _test_db()
+    if not _database_ready:
+        await db.client.drop_database(db.name)  # leftovers of an interrupted run
+        await create_indexes()
+        _database_ready = True
+
     yield
-    # Drop the test database to clean up after test execution completes
-    db = get_db()
-    await db.client.drop_database("anime_ai_test")
+
+    for name in await db.list_collection_names(filter={"type": "collection"}):
+        await db[name].delete_many({})
     await close_db()
     mongo_module.client = None
+
+
+@pytest.fixture
+async def rebuild_indexes_after(db_setup):
+    """For tests that drop indexes: the next test starts from a fresh database."""
+    global _database_ready
+    yield
+    _database_ready = False
+
 
 @pytest.fixture(scope="function")
 async def client():
