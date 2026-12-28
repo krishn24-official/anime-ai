@@ -1,5 +1,6 @@
 from datetime import datetime
 from app.db.mongo import get_db
+from app.infrastructure.mongo.collections import CONTENT_COLLECTIONS
 
 import calendar
 
@@ -224,6 +225,7 @@ async def get_weekly_suggestions(picks_per_type: int = 2):
     results = []
 
     for c_type in content_types:
+        collection = db[CONTENT_COLLECTIONS[c_type]]
         # Get top rated items to build a qualified pool
         top_rated = await get_top_rated(content_type=c_type, limit=50)
 
@@ -240,7 +242,7 @@ async def get_weekly_suggestions(picks_per_type: int = 2):
             # Fallback to recent/all non-deleted items
             reason = "Recently added"
             fallback_cursor = (
-                db[c_type]
+                collection
                 .find({"is_deleted": {"$ne": True}}, {"_id": 1})
                 .sort("_id", -1)
                 .limit(50)
@@ -257,7 +259,7 @@ async def get_weekly_suggestions(picks_per_type: int = 2):
 
         # Fetch the details for picked_ids
         docs = (
-            await db[c_type]
+            await collection
             .find(
                 {"_id": {"$in": picked_ids}},
                 {

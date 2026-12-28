@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import Response
 
 from app.api.deps import get_current_admin, get_current_user
@@ -20,7 +20,8 @@ router = APIRouter(tags=["Trending"])
 
 @router.get("/content/trending", response_model=list[TrendingItemResponse])
 async def list_trending(
-    limit: int = 10, service: TrendingService = Depends(trending_service)
+    limit: int = Query(10, ge=1, le=50),
+    service: TrendingService = Depends(trending_service),
 ):
     return [TrendingItemResponse.from_domain(i) for i in await service.list_trending(limit)]
 

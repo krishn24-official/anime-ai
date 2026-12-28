@@ -1,8 +1,14 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from typing import Literal
 
 from app.api.deps import get_current_user, get_optional_user
+from app.repositories.content_repository import (
+    get_announced_releases_range,
+    get_dated_releases_range,
+)
 from app.services import content_service
 from app.services.content_service import ContentError
 
@@ -19,43 +25,37 @@ class CommentRequest(BaseModel):
     is_spoiler: bool = False
 
 
-from app.repositories.content_repository import (
-    get_dated_releases_range,
-    get_announced_releases_range,
-)
+# --- Release calendar ---
+
+MAX_RANGE_DAYS = 366
+
+
+def date_range(start_date: date = Query(...), end_date: date = Query(...)) -> tuple[str, str]:
+    """A valid range as YYYY-MM-DD strings, the format release dates are stored in."""
+    if end_date < start_date:
+        raise HTTPException(400, "end_date must not be before start_date")
+    if (end_date - start_date).days > MAX_RANGE_DAYS:
+        raise HTTPException(400, f"A date range can cover at most {MAX_RANGE_DAYS} days")
+    return start_date.isoformat(), end_date.isoformat()
 
 
 @router.get("/content/releases-range")
-async def get_releases_range(start_date: str = Query(...), end_date: str = Query(...)):
-    try:
-        return await get_dated_releases_range(start_date, end_date)
-    except Exception as e:
-        import traceback
-
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+async def get_releases_range(dates: tuple[str, str] = Depends(date_range)):
+    return await get_dated_releases_range(*dates)
 
 
 @router.get("/content/announced-range")
-async def get_announced_range(start_date: str = Query(...), end_date: str = Query(...)):
-    try:
-        return await get_announced_releases_range(start_date, end_date)
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+async def get_announced_range(dates: tuple[str, str] = Depends(date_range)):
+    return await get_announced_releases_range(*dates)
 
 
 @router.get("/content/weekly-suggestions")
 async def get_weekly_suggestions(
-    picks_per_type: int = Query(2, description="Number of suggestions per content type")
+    picks_per_type: int = Query(
+        2, ge=1, le=10, description="Number of suggestions per content type"
+    )
 ):
-    try:
-        return await content_service.get_weekly_watch_suggestions(picks_per_type)
-    except Exception as e:
-        import traceback
-
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+    return await content_service.get_weekly_watch_suggestions(picks_per_type)
 
 
 # --- Public Episode/Chapter Detail ---
