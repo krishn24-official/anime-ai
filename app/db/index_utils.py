@@ -24,11 +24,13 @@ def generate_index_name(normalized_keys):
     return "_".join(f"{field}_{direction}" for field, direction in normalized_keys)
 
 
-async def create_index_safely(collection, keys, name=None, **kwargs):
+async def create_index_safely(collection, keys, name=None, existing=None, **kwargs):
     """
     Safely creates an index on a MongoDB collection. If an index already exists
     with the same name but different options, it drops it and recreates it.
     If it exists with identical options, it skips creation.
+
+    `existing`: the collection's index_information(), if the caller already has it.
     """
     try:
         normalized = normalize_keys(keys)
@@ -40,11 +42,12 @@ async def create_index_safely(collection, keys, name=None, **kwargs):
     if not name:
         name = generate_index_name(normalized)
 
-    try:
-        existing = await collection.index_information()
-    except Exception as e:
-        print(f"Could not retrieve index info for {collection.name}: {e}")
-        existing = {}
+    if existing is None:
+        try:
+            existing = await collection.index_information()
+        except Exception as e:
+            print(f"Could not retrieve index info for {collection.name}: {e}")
+            existing = {}
 
     if name in existing:
         info = existing[name]
@@ -71,10 +74,10 @@ async def create_index_safely(collection, keys, name=None, **kwargs):
         ]:
             expected = kwargs.get(opt)
             actual = info.get(opt)
-            # Treat missing or False/None as equivalent
-            if not expected:
+            # Treat missing and False as equivalent (but not 0: "expire at once")
+            if expected is False:
                 expected = None
-            if not actual:
+            if actual is False:
                 actual = None
             if expected != actual:
                 options_match = False
