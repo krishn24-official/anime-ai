@@ -6,7 +6,7 @@
     "author": "Masashi Kishimoto",
 
     "total_chapters": 700,
-    "start_date": "1999-09-21",
+    "start_date": {"day": 21, "month": 9, "year": 1999, "precision": "day"},
 
     "status": "completed",
 

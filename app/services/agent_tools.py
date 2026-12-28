@@ -48,6 +48,10 @@ async def tool_get_today_birthdays() -> str:
     )
 
 
+# Enough for an answer; a popular start day can have far more titles.
+MAX_ANNIVERSARIES = 20
+
+
 async def tool_get_today_events() -> str:
     anime = await get_today_anime_anniversaries()
     manga = await get_today_manga_anniversaries()
@@ -59,14 +63,14 @@ async def tool_get_today_events() -> str:
                 or a.get("title", {}).get("romaji"),
                 "years_ago": a.get("years_ago"),
             }
-            for a in anime
+            for a in anime[:MAX_ANNIVERSARIES]
         ],
         "manga_anniversaries": [
             {
                 "name": m.get("name"),
                 "years_ago": m.get("years_ago"),
             }
-            for m in manga
+            for m in manga[:MAX_ANNIVERSARIES]
         ],
     }
 

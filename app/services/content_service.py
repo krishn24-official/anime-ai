@@ -341,7 +341,7 @@ async def fetch_content_details(content_type: str, content_id: str) -> dict:
         trailers, extras = split_stored_videos(trailers)
 
     def _display_year(d: dict):
-        """A plain year: manga/anime store start_date as {day, month, year, precision}."""
+        """A plain year: manga store start_date, anime release_date, as {day, month, year, precision}."""
         for value in (d.get("year"), d.get("start_date"), d.get("release_date"), d.get("first_air_date")):
             if isinstance(value, dict):
                 value = value.get("year")

@@ -67,58 +67,45 @@ async def get_today_actor_birthdays():
     )
 
 
-async def get_today_anime_anniversaries():
-    db = get_db()
+async def _get_today_start_anniversaries(collection: str, date_field: str, fields: list[str]):
+    """Titles that started on this calendar date in an earlier year (dates are
+    {day, month, year, precision}), with only the fields a card needs."""
     today = datetime.utcnow()
-    regex_pattern = f"-{today.month:02d}-{today.day:02d}$"
 
-    anime_list = await (
-        db["anime"]
+    docs = await (
+        get_db()[collection]
         .find(
             {
-                "start_date": {"$regex": regex_pattern},
+                f"{date_field}.precision": "day",
+                f"{date_field}.month": today.month,
+                f"{date_field}.day": today.day,
+                f"{date_field}.year": {"$lt": today.year},
                 "is_deleted": False,
                 "is_adult": {"$ne": True},
-            }
+            },
+            dict.fromkeys([date_field, *fields], 1),
         )
         .to_list(None)
     )
 
-    result = []
-    for anime in anime_list:
-        years_ago = get_years_ago(anime.get("start_date"))
-        if years_ago is not None and years_ago > 0:
-            anime["years_ago"] = years_ago
-            result.append(anime)
+    for doc in docs:
+        doc["years_ago"] = today.year - doc[date_field]["year"]
+    return docs
 
-    return result
+
+async def get_today_anime_anniversaries():
+    anime = await _get_today_start_anniversaries(
+        "anime", "release_date", ["title", "images.poster", "rating.anilist"]
+    )
+    # Best rated first: popular start days (1 April, 1 October) have many titles.
+    anime.sort(key=lambda a: (a.get("rating") or {}).get("anilist") or 0, reverse=True)
+    return anime
 
 
 async def get_today_manga_anniversaries():
-    db = get_db()
-    today = datetime.utcnow()
-    regex_pattern = f"-{today.month:02d}-{today.day:02d}$"
-
-    manga_list = await (
-        db["manga"]
-        .find(
-            {
-                "start_date": {"$regex": regex_pattern},
-                "is_deleted": False,
-                "is_adult": {"$ne": True},
-            }
-        )
-        .to_list(None)
-    )
-
-    result = []
-    for manga in manga_list:
-        years_ago = get_years_ago(manga.get("start_date"))
-        if years_ago is not None and years_ago > 0:
-            manga["years_ago"] = years_ago
-            result.append(manga)
-
-    return result
+    manga = await _get_today_start_anniversaries("manga", "start_date", ["name", "cover_image"])
+    manga.sort(key=lambda m: m["years_ago"], reverse=True)
+    return manga
 
 
 async def get_today_movie_anniversaries():

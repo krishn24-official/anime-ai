@@ -10,6 +10,13 @@ def _get_window_end_date(year: int, month: int | None) -> date:
     return date(year, 12, 31)
 
 
+def has_release_day_passed(value: dict | None, today: date) -> bool:
+    """True for an exact {day, month, year, precision} date that is today or earlier."""
+    if not isinstance(value, dict) or value.get("precision") != "day":
+        return False
+    return date(value["year"], value["month"], value["day"]) <= today
+
+
 async def sync_anime_release_status():
     db = get_db()
     today = datetime.now(timezone.utc).date()
@@ -31,11 +38,17 @@ async def sync_anime_release_status():
         d = rd.get("day")
 
         if precision == "day" and y and m and d:
-            release_d = date(y, m, d)
-            if release_d <= today:
+            if has_release_day_passed(rd, today):
+                # Films and finished shows also have an end date: they aren't ongoing.
+                finished = has_release_day_passed(doc.get("end_date"), today)
                 await db["anime"].update_one(
                     {"_id": doc["_id"]},
-                    {"$set": {"status": "ongoing", "needs_release_review": False}},
+                    {
+                        "$set": {
+                            "status": "completed" if finished else "ongoing",
+                            "needs_release_review": False,
+                        }
+                    },
                 )
                 auto_released += 1
 
