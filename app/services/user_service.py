@@ -1,3 +1,4 @@
+import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -17,7 +18,7 @@ from app.repositories.user_repository import (
 )
 from app.repositories.refresh_token_repository import (
     save_refresh_token,
-    get_refresh_token,
+    claim_refresh_token,
     revoke_refresh_token,
     revoke_all_user_tokens,
 )
@@ -93,7 +94,9 @@ async def _issue_tokens(user: dict) -> tuple[str, str]:
 
 
 async def register_user(email: str, password: str, username: str):
-    normalized_email, email_error = validate_email_address(email)
+    # Does blocking DNS lookups. Like the password hashing below (~0.2 s of CPU), it runs
+    # in a thread so other requests keep being served.
+    normalized_email, email_error = await asyncio.to_thread(validate_email_address, email)
     if email_error:
         return None, email_error
 
@@ -116,7 +119,7 @@ async def register_user(email: str, password: str, username: str):
 
     user = await create_user(
         email=email,
-        hashed_password=hash_password(password),
+        hashed_password=await asyncio.to_thread(hash_password, password),
         username=username,
     )
 
@@ -128,7 +131,9 @@ async def register_user(email: str, password: str, username: str):
 async def login_user(identifier: str, password: str):
     user = await get_user_by_email_or_username(identifier)
 
-    if not user or not verify_password(password, user["password_hash"]):
+    if not user or not await asyncio.to_thread(
+        verify_password, password, user["password_hash"]
+    ):
         return None, "Invalid email/username or password"
 
     access_token, refresh_token = await _issue_tokens(user)
@@ -137,10 +142,9 @@ async def login_user(identifier: str, password: str):
 
 
 async def refresh_access_token(refresh_token_str: str):
-    """Validate refresh token and issue a new access token.
-    Also rotates the refresh token (old one revoked, new one issued)."""
+    """Exchange a refresh token for a new access + refresh token. Each works only once."""
 
-    token_doc = await get_refresh_token(refresh_token_str)
+    token_doc = await claim_refresh_token(refresh_token_str)
 
     if not token_doc:
         return None, "Invalid or revoked refresh token"
@@ -151,7 +155,6 @@ async def refresh_access_token(refresh_token_str: str):
         expires_at = expires_at.replace(tzinfo=timezone.utc)
 
     if datetime.now(timezone.utc) > expires_at:
-        await revoke_refresh_token(refresh_token_str)
         return None, "Refresh token expired. Please log in again"
 
     # Fetch user
@@ -159,8 +162,6 @@ async def refresh_access_token(refresh_token_str: str):
     if not user:
         return None, "User not found"
 
-    # Rotate: revoke old token, issue new pair
-    await revoke_refresh_token(refresh_token_str)
     access_token, new_refresh_token = await _issue_tokens(user)
 
     return _auth_response(user, access_token, new_refresh_token), None
@@ -231,7 +232,9 @@ async def reset_password(email: str, otp: str, new_password: str):
         return False, OTP_ERROR
 
     if not await consume_otp_and_set_password(
-        user["_id"], user["otp_hash"], hash_password(new_password)
+        user["_id"],
+        user["otp_hash"],
+        await asyncio.to_thread(hash_password, new_password),
     ):
         return False, OTP_ERROR  # another request used the code first
 
